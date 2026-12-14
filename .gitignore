@@ -3,3 +3,14 @@ __pycache__/
 *.pyc
 shadowintel.db*
 .env
+node_modules/
+frontend/dist/
+playwright-report/
+test-results/
+*.sqlite*
+*.db
+*.db-*
+*.bak
+.pytest_cache/
+.ruff_cache/
+data/
