@@ -1,11 +1,18 @@
 from flask import Flask,render_template,request,jsonify,send_file
 from engine import connect,create_case,rows,add_evidence,add_finding,collect,demo,report
 from intel import certificates,pdf_report,overview
-import io, json, requests
+import io, json, requests, os, hmac
+from flask import Response
+from engine import digest, domain_name
 app=Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"]=1024*1024
 @app.before_request
 def guard():
+    password=os.environ.get("SHADOWINTEL_PASSWORD")
+    if password:
+        auth=request.authorization
+        if not auth or not hmac.compare_digest(auth.username or "", "analyst") or not hmac.compare_digest(auth.password or "", password):
+            return Response("Authentication required",401,{"WWW-Authenticate":'Basic realm="ShadowIntel"'})
     if request.method=="POST" and (request.headers.get("X-ShadowIntel")!="local" or not request.is_json):
         return jsonify(error="Invalid request"),403
 @app.route("/")
@@ -29,6 +36,9 @@ def case(cid):
             try:
                 if d.get("action")=="collect":
                     records,errors=collect(d["domain"])
+                    if d.get("certificates"):
+                        try: records.extend(certificates(d["domain"]))
+                        except (requests.RequestException,ValueError) as exc: errors.append("Certificate provider unavailable: "+str(exc))
                     for record in records:add_evidence(db,cid,*record)
                     return jsonify(saved=len(records),errors=errors)
                 if d.get("action")=="finding":
@@ -41,6 +51,20 @@ def case(cid):
             except (ValueError,KeyError,TypeError) as e:return jsonify(error=str(e)),400
         evidence=rows(db,"evidence",cid)
         return jsonify(case=dict(c),evidence=evidence,findings=rows(db,"findings",cid),stats=overview(evidence))
+@app.route("/api/cases/<int:cid>/integrity")
+def integrity(cid):
+    with connect() as db:
+        if not db.execute("SELECT 1 FROM cases WHERE id=?",(cid,)).fetchone():return jsonify(error="Case not found"),404
+        evidence=rows(db,"evidence",cid)
+        return jsonify(records=[{"id":e["id"],"valid":digest(e["content"])==e["sha256"]} for e in evidence])
+@app.after_request
+def headers(response):
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="no-referrer"
+    response.headers["Cache-Control"]="no-store"
+    response.headers["Content-Security-Policy"]="default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    return response
 @app.route("/api/cases/<int:cid>/assistant",methods=["POST"])
 def assistant(cid):
     with connect() as db:
