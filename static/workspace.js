@@ -1,0 +1,28 @@
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let page="Overview",cases=[],cid=null,data=null;
+const pages=["Overview","Investigations","Collection","Evidence vault","Relationships","Analysis","Reports"];
+async function api(path,body){const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json","X-ShadowIntel":"local"},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw Error(d.error||"Request failed");return d}
+function notice(t){$("notice").textContent=t}
+async function refresh(){cases=await api("/api/cases");if(!cid&&cases.length)cid=cases[0].id;data=cid?await api("/api/cases/"+cid):null;render()}
+function go(p){page=p;render()}
+function metric(n,v){return '<div class="card"><small>'+esc(n)+'</small><div class="metric">'+esc(v)+'</div></div>'}
+function render(){
+$("nav").innerHTML=pages.map(p=>'<button class="'+(p===page?'active':'')+'" data-page="'+p+'">'+p+'</button>').join("");
+document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>go(b.dataset.page));
+let h='<h1>'+page+'</h1><p>ShadowIntel / Evidence-led intelligence operations</p>';
+if(page==="Investigations"){h+='<div class="card"><h2>Create investigation</h2><form id="create"><label>Case title<input name="title" required></label><label>Intelligence question<textarea name="question" required></textarea></label><button class="primary">Create case</button></form></div><div class="card"><h2>Case register</h2>'+cases.map(c=>'<p><button data-case="'+c.id+'">CASE '+c.id+' · '+esc(c.title)+'</button></p>').join("")+'</div>'}
+else if(page==="Overview"){h+='<div class="grid">'+metric("Investigations",cases.length)+metric("Evidence records",data?.evidence.length||0)+metric("Analyst findings",data?.findings.length||0)+metric("Distinct sources",data?.stats.sources||0)+'</div><div class="card"><h2>Investigation command center</h2><p>Define a question, collect public records, verify evidence and produce a defensible report.</p><div class="row"><button class="primary" id="new">New investigation</button><button id="demo">Load training case</button></div></div>';if(data)h+='<div class="card"><h2>Active case · '+esc(data.case.title)+'</h2><p>'+esc(data.case.question)+'</p></div>'}
+else if(!data)h+='<div class="card">Create or select an investigation first. <button id="new">Open investigations</button></div>';
+else if(page==="Collection")h+='<div class="card"><h2>Public infrastructure intelligence</h2><p>Collect DNS and registration records from public services.</p><form id="collect"><label>Domain<input name="domain" placeholder="example.org" required></label><button class="primary">Collect records</button></form></div><div class="card"><h2>Record a public source</h2><form id="evidence">'+["source","subject","relation","object","content"].map(k=>'<label>'+k+'<input name="'+k+'" required></label>').join("")+'<button>Preserve evidence</button></form></div>';
+else if(page==="Evidence vault")h+='<div class="card"><table><thead><tr><th>ID</th><th>Source / subject</th><th>Record</th></tr></thead><tbody>'+data.evidence.map(e=>'<tr><td>E'+e.id+'</td><td>'+esc(e.source)+'<p>'+esc(e.subject)+'</p></td><td><details><summary>'+esc(e.relation)+'</summary><pre>'+esc(e.content)+'</pre><small>'+esc(e.collected)+'</small><pre>'+esc(e.sha256)+'</pre></details></td></tr>').join("")+'</tbody></table></div>';
+else if(page==="Relationships")h+='<div class="card"><h2>Observed relationships</h2><p>Relationships are observations, not attribution.</p>'+data.evidence.map(e=>'<div class="card row"><strong>'+esc(e.subject)+'</strong><span>→ '+esc(e.relation)+' →</span><strong>'+esc(e.object)+'</strong><small>E'+e.id+'</small></div>').join("")+'</div>';
+else if(page==="Analysis")h+='<div class="card"><h2>Analyst assessment</h2><form id="finding"><label>Finding<textarea name="claim" required></textarea></label><label>Confidence<select name="confidence"><option>Low</option><option>Medium</option><option>High</option></select></label><label>Supporting evidence<select name="refs" multiple required>'+data.evidence.map(e=>'<option value="'+e.id+'">E'+e.id+' · '+esc(e.relation)+'</option>').join("")+'</select></label><button class="primary">Save finding</button></form></div>'+data.findings.map(f=>'<div class="card">'+esc(f.claim)+'<p>Confidence: '+esc(f.confidence)+' · Evidence '+esc(f.refs)+'</p></div>').join("");
+else if(page==="Reports")h+='<div class="card"><h2>Intelligence report</h2><p>Export the case question, analyst findings, source inventory and limitations.</p><a class="action" href="/api/cases/'+cid+'/report">Download PDF report</a></div>';
+$("view").innerHTML=h;
+document.querySelectorAll("[data-case]").forEach(b=>b.onclick=async()=>{cid=Number(b.dataset.case);page="Overview";await refresh()});
+if($("new"))$("new").onclick=()=>go("Investigations");
+if($("demo"))$("demo").onclick=async()=>{try{cid=(await api("/api/cases",{demo:true})).id;await refresh()}catch(e){notice(e.message)}};
+for(const id of ["create","collect","evidence","finding"]){const f=$(id);if(!f)continue;f.onsubmit=async ev=>{ev.preventDefault();const b=f.querySelector("button");b.disabled=true;try{const d=Object.fromEntries(new FormData(f));if(id==="create"){cid=(await api("/api/cases",d)).id;page="Overview"}else{d.action=id;if(id==="finding")d.refs=[...f.elements.refs.selectedOptions].map(o=>Number(o.value));const result=await api("/api/cases/"+cid,d);notice(id==="collect"?"Saved "+result.saved+" records. "+result.errors.join("; "):"Saved successfully")}await refresh()}catch(e){notice(e.message)}finally{b.disabled=false}}}
+}
+refresh().catch(e=>notice(e.message));
