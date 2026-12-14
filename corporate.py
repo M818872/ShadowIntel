@@ -4,6 +4,7 @@ from intel import certificates,pdf_report,overview
 import io, json, requests, os, hmac
 from flask import Response
 from engine import digest, domain_name
+from threatintel import reputation
 app=Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"]=1024*1024
 @app.before_request
@@ -39,8 +40,12 @@ def case(cid):
                     if d.get("certificates"):
                         try: records.extend(certificates(d["domain"]))
                         except (requests.RequestException,ValueError) as exc: errors.append("Certificate provider unavailable: "+str(exc))
+                    if d.get("reputation"):
+                        extra,issues=reputation(d["domain"])
+                        records.extend(extra);errors.extend(issues)
+                    before=len(rows(db,"evidence",cid))
                     for record in records:add_evidence(db,cid,*record)
-                    return jsonify(saved=len(records),errors=errors)
+                    return jsonify(saved=len(rows(db,"evidence",cid))-before,errors=errors)
                 if d.get("action")=="finding":
                     add_finding(db,cid,d["claim"],d["confidence"],d["refs"])
                 elif d.get("action")=="evidence":
