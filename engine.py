@@ -33,6 +33,8 @@ def create_case(db,title,question):
     return cur.lastrowid
 
 def add_evidence(db,case_id,source,subject,relation,obj,content):
+    existing=db.execute("SELECT id FROM evidence WHERE case_id=? AND source=? AND subject=? AND relation=? AND object=? AND sha256=?",(case_id,source,subject,relation,obj,digest(content))).fetchone()
+    if existing:return existing["id"]
     cur=db.execute("INSERT INTO evidence(case_id,source,subject,relation,object,content,collected,sha256) VALUES (?,?,?,?,?,?,?,?)",(case_id,source,subject,relation,obj,content,datetime.now(timezone.utc).isoformat(),digest(content)))
     db.commit()
     return cur.lastrowid
@@ -53,7 +55,7 @@ def collect(domain):
     import requests
     domain=domain_name(domain)
     records=[]; errors=[]
-    for kind in ("A","AAAA","MX","NS","TXT"):
+    for kind in ("A","AAAA","MX","NS","TXT","CAA","DS"):
         try:
             url="https://dns.google/resolve"
             r=requests.get(url,params={"name":domain,"type":kind},timeout=8,allow_redirects=False)
@@ -62,9 +64,16 @@ def collect(domain):
             if data.get("Status") != 0:
                 errors.append(f"DNS {kind}: status {data.get('Status')}")
             for a in data.get("Answer",[]):
-                records.append((r.url,domain,"DNS answer "+kind,str(a.get("data","")),json.dumps(data,sort_keys=True)))
+                records.append((r.url,domain,"DNS answer "+kind,str(a.get("data","")),json.dumps(a,sort_keys=True)))
         except (requests.RequestException,ValueError) as exc:
             errors.append(f"DNS {kind}: {exc}")
+    try:
+        r=requests.get("https://dns.google/resolve",params={"name":"_dmarc."+domain,"type":"TXT"},timeout=8,allow_redirects=False)
+        r.raise_for_status()
+        for a in r.json().get("Answer",[]):
+            records.append((r.url,domain,"DMARC",str(a.get("data","")),json.dumps(a,sort_keys=True)))
+    except (requests.RequestException,ValueError) as exc:
+        errors.append(f"DMARC: {exc}")
     try:
         r=requests.get("https://rdap.org/domain/"+domain,timeout=10)
         r.raise_for_status()
