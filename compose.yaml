@@ -6,6 +6,7 @@ services:
       - "127.0.0.1:${PORT:-3000}:3000"
     environment:
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
       VT_API_KEY: ${VT_API_KEY:-}

@@ -5,6 +5,8 @@ export type User = {
   role: "admin" | "analyst" | "viewer";
   workspace: string;
   model: string;
+  gemini_configured: boolean;
+  gemini_model: string;
   providers: Record<string, boolean>;
 };
 export type Investigation = {
@@ -37,6 +39,12 @@ export type Finding = {
   valid: boolean;
 };
 export type Snapshot = {
+  gemini_choices?: {
+    id: number;
+    subject: string;
+    relation: string;
+    observation: string;
+  }[];
   case: Investigation;
   evidence: Evidence[];
   findings: Finding[];

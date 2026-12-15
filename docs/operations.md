@@ -65,7 +65,7 @@ sudo docker compose exec app python app.py reset-admin --workspace research --us
 | --- | --- | --- | --- |
 | Read cases, inspect links, verify records and export reports | Yes | Yes | Yes |
 | Change own password | Yes | Yes | Yes |
-| Create cases, collect, upload, run local AI and save findings | No | Yes | Yes |
+| Create cases, collect, upload, run AI analysis and save findings | No | Yes | Yes |
 | Add members, change roles, disable accounts and read audit history | No | No | Yes |
 
 Access applies to all cases in one workspace. Create separate workspaces for separate clients. Use **Administration** to change other users' permissions. Changes revoke their sessions. A password change revokes other sessions. Administrators cannot disable themselves. Give each member a unique initial password through an approved secure channel.
@@ -76,5 +76,6 @@ Access applies to all cases in one workspace. Create separate workspaces for sep
 - A 403 can indicate a read-only role, missing request header or cross-site submission. A 404 can mean a case is outside the current workspace.
 - A 429 means a rate limit was reached. Wait for the configured window. Reverse proxies may share one source address.
 - For a missing database after deployment check the Compose project name, volume and native `DATABASE_PATH`. Stop before initializing another workspace.
+- For Gemini errors check the project in Google AI Studio, available quota, key restrictions and eligibility. Use a free-tier project if appropriate and keep confidential cases local. The server does not retry automatically.
 - For Ollama failures check the model tag, `ollama list`, available memory and connectivity from the API process. Container localhost refers to the container. Use the Compose profile when a host service only listens on loopback.
 - For provider errors check outbound HTTPS, provider terms, authentication, quotas and the exact query. After editing `.env`, recreate the service with `sudo docker compose up -d --wait` and include `--profile ai` before `up` when appropriate.

@@ -167,6 +167,12 @@ export function Account() {
           {user.workspace} · {user.role}
         </p>
         <h3>Integrations</h3>
+        <p>
+          Google Gemini ·{" "}
+          {user.gemini_configured
+            ? "Server key configured"
+            : "Enter a key in AI assistant"}
+        </p>
         <p>Ollama · {user.model}</p>
         {Object.entries(user.providers).map(([name, enabled]) => (
           <p key={name}>

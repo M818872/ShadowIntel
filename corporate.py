@@ -110,6 +110,8 @@ def create_app(database=None):
                 name: bool(os.getenv(key, "").strip())
                 for name, key in providers.KEYS.items()
             },
+            gemini_configured=bool(assistant.gemini_key()),
+            gemini_model=assistant.GEMINI_MODEL,
             model=os.getenv("OLLAMA_MODEL", "llama3.2:3b"),
         )
 
@@ -145,7 +147,10 @@ def create_app(database=None):
     def case(cid):
         with g.db:
             audit("case.viewed", cid)
-            return jsonify(engine.snapshot(g.db, cid))
+            snapshot = engine.snapshot(g.db, cid)
+            if g.user["role"] != "viewer":
+                snapshot["gemini_choices"] = assistant.gemini_choices(snapshot)
+            return jsonify(snapshot)
 
     @app.post("/api/cases/<int:cid>")
     def update(cid):
@@ -249,10 +254,19 @@ def create_app(database=None):
         focus = (
             text(request.json, "question", 500) if request.json.get("question") else ""
         )
+        provider = request.json.get("provider", "ollama")
+        if provider not in ("ollama", "gemini") or mode not in assistant.MODES:
+            raise ValueError("Unknown AI provider or task")
         with g.db:
-            audit("ai.requested", cid)
+            audit("ai.requested", cid, f"{provider} · {mode}")
         try:
-            result = assistant.analyze(engine.snapshot(g.db, cid), mode, focus)
+            result = assistant.analyze(
+                engine.snapshot(g.db, cid),
+                mode,
+                focus,
+                provider=provider,
+                options=request.json,
+            )
         except ConnectionError as exc:
             return jsonify(error=str(exc)), 503
         if not session_user():

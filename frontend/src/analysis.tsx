@@ -144,33 +144,114 @@ interface Draft {
 }
 export function Assistant() {
   const { user, data, path, run, go } = useCase();
-  const [draft, set] = useState<Draft>();
+  const [draft, setDraft] = useState<Draft>();
+  const [provider, setProvider] = useState("gemini");
+  const [selected, setSelected] = useState<number[]>([]);
+  const [consent, setConsent] = useState(false);
+  const cloud = provider === "gemini";
+  const choices = data.gemini_choices ?? [];
+  const hasEvidence = cloud
+    ? choices.length > 0
+    : data.evidence.some((e) => e.valid);
+  const secureKeyInput = window.isSecureContext || user.gemini_configured;
+
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const values = formValues(e.currentTarget);
+    const form = e.currentTarget;
+    const values = formValues(form);
+    const body = cloud
+      ? {
+          ...values,
+          provider,
+          consent,
+          selection: choices.filter((row) => selected.includes(row.id)),
+        }
+      : { provider, mode: values.mode, question: values.question };
+    const input = form.querySelector<HTMLInputElement>('input[name="api_key"]');
+    if (input) input.value = "";
+    setConsent(false);
     run(async () => {
-      set(undefined);
-      set(await api<Draft>(path + "/assistant", values));
+      setDraft(undefined);
+      setDraft(await api<Draft>(path + "/assistant", body));
     });
   }
+
   return (
     <div className="columns">
       <div className="stack">
         <form className="panel" onSubmit={submit}>
           <div className="between">
-            <h2>Local analysis</h2>
-            <span className="badge">Ollama · {user.model}</span>
+            <h2>Analyze evidence</h2>
+            <span className="badge">
+              {cloud ? user.gemini_model : user.model}
+            </span>
           </div>
-          <p>
-            Send the case question and bounded excerpts from up to 20 recent
-            intact records to your configured Ollama server. No model output is
-            saved automatically.
-          </p>
-          {data.evidence.some((e) => e.valid) ? (
+          <label>
+            Analysis provider
+            <select
+              value={provider}
+              onChange={(e) => {
+                setProvider(e.target.value);
+                setDraft(undefined);
+                setSelected([]);
+                setConsent(false);
+              }}
+            >
+              <option value="gemini">Google Gemini · cloud</option>
+              <option value="ollama">Ollama · local</option>
+            </select>
+          </label>
+          {cloud ? (
+            <>
+              <p>
+                Gemini has a free tier with usage limits. Paid Google projects
+                may incur charges. Google may review free-tier submissions and
+                use them to improve its products.
+              </p>
+              {!secureKeyInput ? (
+                <p className="warning">
+                  Open ShadowIntel on localhost or over HTTPS before entering a
+                  key.
+                </p>
+              ) : user.gemini_configured ? (
+                <small>Using the server’s Gemini key.</small>
+              ) : (
+                <>
+                  <label>
+                    Gemini API key
+                    <input
+                      name="api_key"
+                      type="password"
+                      autoComplete="off"
+                      required
+                      maxLength={512}
+                      placeholder="Paste your Google AI Studio key"
+                    />
+                  </label>
+                  <small>
+                    <a
+                      href="https://aistudio.google.com/api-keys"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Get an API key
+                    </a>{" "}
+                    Your key passes through this server for this request only.
+                  </small>
+                </>
+              )}
+            </>
+          ) : (
+            <p>
+              Ollama receives the case question and excerpts from up to 20
+              recent intact records on your configured server.
+            </p>
+          )}
+          {hasEvidence ? (
             <>
               <label>
                 Task
-                <select name="mode">
+                <select name="mode" onChange={() => setConsent(false)}>
                   <option value="summary">Explain evidence</option>
                   <option value="gaps">Find evidence gaps</option>
                   <option value="brief">Draft a brief</option>
@@ -178,21 +259,94 @@ export function Assistant() {
               </label>
               <label>
                 Focus (optional)
-                <textarea name="question" maxLength={500} />
+                <textarea
+                  key={provider}
+                  name="question"
+                  maxLength={500}
+                  onChange={() => setConsent(false)}
+                />
               </label>
-              <button className="primary">
+              {cloud && (
+                <>
+                  <div className="between">
+                    <h3>Choose public observations</h3>
+                    <span className="badge">
+                      {selected.length} of 20 selected
+                    </span>
+                  </div>
+                  <small>
+                    Only the checked rows below, your task and your focus text
+                    go to Google. File records and raw excerpts are excluded.
+                  </small>
+                  <div
+                    className="scroll"
+                    role="group"
+                    aria-label="Public observations"
+                  >
+                    {choices.map((row) => (
+                      <label key={row.id} className="check">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(row.id)}
+                          disabled={
+                            selected.length >= 20 && !selected.includes(row.id)
+                          }
+                          onChange={(e) => {
+                            setConsent(false);
+                            setSelected(
+                              e.target.checked
+                                ? [...selected, row.id]
+                                : selected.filter((id) => id !== row.id),
+                            );
+                          }}
+                        />
+                        <span>
+                          <b>
+                            E{row.id} · {row.subject} · {row.relation}
+                          </b>
+                          <br />
+                          {row.observation}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={consent}
+                      onChange={(e) => setConsent(e.target.checked)}
+                    />
+                    I approve sending this public information to Google. It
+                    contains no personal, sensitive or confidential data.
+                  </label>
+                </>
+              )}
+              <button
+                className="primary"
+                disabled={
+                  cloud && (!selected.length || !consent || !secureKeyInput)
+                }
+              >
                 <Sparkles />
-                Run analysis
+                {cloud ? "Send to Gemini" : "Run analysis"}
               </button>
             </>
           ) : (
-            <Empty text="Collect intact evidence to run analysis." />
+            <Empty
+              text={
+                cloud
+                  ? "Add an intact public observation in Collection, or choose Ollama for local file metadata."
+                  : "Collect intact evidence to run analysis."
+              }
+            />
           )}
         </form>
         {draft && (
           <div className="panel">
             <span className="badge">
-              Unverified draft · {draft.considered.length} records considered
+              {draft.model} · Unverified draft · {draft.considered.length}{" "}
+              records considered
             </span>
             <h3>Evidence selected by the model</h3>
             {draft.observations.map((o) => (

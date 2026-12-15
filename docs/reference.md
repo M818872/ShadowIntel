@@ -9,6 +9,7 @@ Set server-side values in a private `.env` file or through the service manager. 
 | DATABASE_PATH | shadowintel.db | Native database. Compose fixes this at /data/shadowintel.db in its named volume. |
 | PORT | 3000 | Native development port or Compose host port. |
 | COOKIE_SECURE | 0 | Set to 1 behind HTTPS. |
+| GEMINI_API_KEY | empty | Optional server key shared across workspaces by all analysts and admins. Leave blank to use a one-request key from the form. |
 | OLLAMA_URL | http://127.0.0.1:11434 | Operator-controlled server. Compose defaults to the host gateway. For the AI profile use http://ollama:11434. |
 | OLLAMA_MODEL | llama3.2:3b | Local model with structured JSON output support. |
 | VT_API_KEY | empty | Optional VirusTotal API v3 key. Check commercial licensing before use. |
@@ -39,7 +40,15 @@ Each observation stores the citation, subject, relation, object, selected conten
 
 The content checksum hashes the UTF-8 stored content. The record fingerprint hashes a compact ordered JSON array of ID, case ID, source, subject, relation, object, content checksum, collection time and origin. A local database writer could replace both bytes and hashes. These checks detect inconsistency against a local baseline. They do not establish source truth or legal chain of custody. Invalid records remain visible and flagged, but are excluded from the graph, correlations, new citations and model input. Timeline entries use recording dates, not incident dates.
 
-The assistant selects up to 20 recent intact records, truncates individual fields and bounds the serialized evidence. For mail policies it includes deterministic checks. The configured Ollama server receives this data, the question and optional focus. The API validates returned IDs against the exact input set and assembles the quoted observations itself. The model cannot invoke tools, collect new indicators or save findings. A schema-valid answer can be wrong. Check contradictions and prompt injection before relying on any draft.
+## AI providers
+
+**Gemini** is preselected in the browser. No evidence leaves the server until an analyst submits an approved request. The case response includes `gemini_choices` for editors. Each entry contains the record ID, subject (up to 220 characters), relation (120) and observation (300). A deterministic policy check replaces the observed value when available. File metadata, local and synthetic citations, and records with failed integrity checks are excluded. The application sends the displayed selection, the task, optional focus and fixed analysis instructions to Google's generateContent endpoint. It excludes the case question, source field and raw evidence excerpts.
+
+The UI can submit a one-request key to the ShadowIntel server on loopback or HTTPS. Use a trusted deployment. The server sends the key in Google's authentication header and does not save it in SQLite or the audit log. Disable request-body and sensitive header logging in proxies and monitoring. A server key takes precedence and is never sent to the browser. Restrict it to the Gemini API and monitor the shared quota. ShadowIntel cannot tell which projects have billing enabled. Review Google's [pricing](https://ai.google.dev/gemini-api/docs/pricing) and [terms](https://ai.google.dev/gemini-api/terms). Unpaid submissions may be reviewed by humans. Do not submit sensitive, personal or confidential information. Google requires paid services for API clients made available to users in the EEA, Switzerland or the UK.
+
+**Ollama** receives the case question, optional focus and bounded excerpts of up to 20 recent intact records. For mail policies the server includes deterministic checks. Existing API clients that omit the provider continue to use Ollama.
+
+Both providers return structured drafts. The API checks citations against the exact input set and constructs quoted observations from case data. The model cannot invoke tools, collect new indicators or save findings. A valid citation can still be misinterpreted. Check contradictions and prompt injection independently. Requests never switch providers on failure.
 
 ## HTTP contract
 
@@ -59,8 +68,10 @@ The compiled application uses the same origin. API clients retain the HttpOnly s
 | POST /api/cases/{id} | Use one of the actions below. |
 | POST /api/cases/{id}/file | Multipart file field. Add save=yes to preserve metadata. |
 | GET /api/cases/{id}/integrity | Record IDs and verification booleans. |
-| POST /api/cases/{id}/assistant | mode of summary, gaps or brief. Optional question up to 500 characters. Returns a draft requiring review. |
+| POST /api/cases/{id}/assistant | provider of ollama (API default) or gemini. mode of summary, gaps or brief. Optional question up to 500 characters. Returns a draft requiring review. |
 | GET /api/cases/{id}/report | format of pdf (default), csv, json or md. Returns an attachment. |
+
+For Gemini, send `provider` set to `gemini`, `consent` set to boolean true, and `selection` containing 1–20 distinct objects copied exactly from that case's `gemini_choices`. The server rechecks each item against the current case. Pass `api_key` only if no operator key is configured. Never put keys in URLs. The audit log records the requested provider and mode. Provider rejection, unavailability and quota failures return 503 with a sanitized message.
 
 Case actions accept these request shapes.
 

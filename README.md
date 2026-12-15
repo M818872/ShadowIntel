@@ -26,6 +26,16 @@ Set a unique 14–256 character administrator password when prompted. Open **htt
 
 Use `sudo docker compose logs --tail=80 app` for startup diagnostics and `sudo docker compose stop` to stop the service. Keep the same Compose project name and volume when upgrading. Removing the volume destroys the investigations.
 
+### Use Google Gemini without Ollama
+
+For an existing installation on `feature/investigation-workspace`, run `git pull --ff-only` and `sudo docker compose up -d --build --wait app` in your existing project directory. Keep the same Compose project name, database volume and .env file. Skip administrator initialization on an existing database.
+
+1. Get a key for an eligible free-tier project in [Google AI Studio](https://aistudio.google.com/api-keys). Check the project's billing status and quota. ShadowIntel cannot determine whether a key is billed.
+2. In a case with public evidence, open **AI assistant** on localhost or HTTPS. Choose **Google Gemini** and paste the key in the masked field. No local model or configuration file change is needed.
+3. Pick the task and select 1–20 public observations. Review every selected field and your optional focus text. Approve sharing, then choose **Send to Gemini**. ShadowIntel sends one request and clears the key field.
+
+Gemini 3.5 Flash-Lite has a [limited free tier](https://ai.google.dev/gemini-api/docs/pricing) where eligible. Google may review free-tier submissions and use them to improve products. **Never send personal, sensitive or confidential information.** Follow [Google's terms](https://ai.google.dev/gemini-api/terms), including region and age restrictions. Paid projects may incur charges. For private cases use local analysis or the built-in assessments.
+
 ### Optional Ollama service
 
 The Compose profile runs Ollama on the internal network without publishing its port. Allow space for the image and model. CPU inference can take over a minute. In the fresh installation above, run the following once.
@@ -37,7 +47,7 @@ sudo docker compose exec ollama ollama pull llama3.2:3b
 sudo docker compose exec ollama ollama list
 ```
 
-Choose **AI assistant** in a populated case. Review the quoted records, the model's interpretation, limitations and suggested check. A valid citation identifies a record. It does not establish that the model reasoned correctly. Only analysts can turn their assessment into a saved finding.
+Choose **Ollama** under **AI assistant** in a populated case. Review the quoted records, the model's interpretation, limitations and suggested check. A valid citation identifies a record. It does not establish that the model reasoned correctly. Only analysts can turn their assessment into a saved finding.
 
 ### Native development
 
@@ -61,7 +71,7 @@ The local development server listens on loopback port 3000. For live frontend ed
 1. Create a case with a specific question, or use **Investigate a domain** to create a case and request DNS and RDAP together.
 2. Use **Collection** for passive public records, manually cited excerpts and local file analysis. Some providers can time out or return no matches. Review the per-provider status after collection.
 3. Search and filter **Evidence vault**, open the source, check stored content and verify integrity. **Relationships** supports zoom, fit, node dragging, entity filtering and opening edge citations. **Timeline** sorts by recording time in UTC.
-4. Review automated checks and correlations in **Assessments**. Select intact records in this case, explain the finding and set confidence. Use **AI assistant** only for data approved for the configured Ollama service.
+4. Review automated checks and correlations in **Assessments**. Select intact records in this case, explain the finding and set confidence. Use **AI assistant** only for data approved for the selected provider.
 5. Use **Reports** for paginated PDF, spreadsheet CSV, Markdown, or a full JSON case snapshot. Store downloads securely.
 
 See [a reproducible investigation](docs/sample-investigation.md), [provider behavior, API and configuration](docs/reference.md), [backup, recovery and access management](docs/operations.md), and [deployment boundaries](docs/production-readiness.md).

@@ -16,6 +16,7 @@ if __name__ == "__main__":
             provision(db, "default", "admin", os.environ["E2E_PASSWORD"])
         os.environ.update(
             OLLAMA_URL="http://127.0.0.1:1",
+            GEMINI_API_KEY="",
             COOKIE_SECURE="0",
             VT_API_KEY="",
             OTX_API_KEY="",

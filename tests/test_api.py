@@ -344,6 +344,148 @@ class API(unittest.TestCase):
         self.assertEqual(json.loads(export("json"))["findings"][0]["refs"], [1])
         self.assertIn(b"Reviewed text", export("md"))
 
+    def gemini_request(self):
+        self.post(self.case, MANUAL)
+        return {
+            "mode": "summary",
+            "provider": "gemini",
+            "consent": True,
+            "question": "Explain the published value",
+            "selection": self.get(self.case).json["gemini_choices"],
+        }
+
+    @patch.dict(os.environ, GEMINI_API_KEY="")
+    @patch("assistant.requests.post")
+    def test_gemini_selection_consent_and_key_required(self, post):
+        data = self.gemini_request()
+        endpoint = self.case + "/assistant"
+        self.assertEqual(self.post(endpoint, data).status_code, 400)
+        data["api_key"] = "test-key-for-this-request"
+        for change in [
+            {"consent": "true"},
+            {"selection": []},
+            {"selection": [{**data["selection"][0], "observation": "changed"}]},
+            {"selection": data["selection"] * 2},
+        ]:
+            self.assertEqual(self.post(endpoint, {**data, **change}).status_code, 400)
+        post.assert_not_called()
+
+    @patch.dict(os.environ, GEMINI_API_KEY="")
+    @patch("assistant.requests.post")
+    def test_gemini_shares_only_selected_public_fields(self, post):
+        data = self.gemini_request()
+        data["api_key"] = "test-key-for-this-request"
+        self.post(self.case, {**MANUAL, "object": "unselected"})
+        self.client.post(
+            "/api/" + self.case + "/file",
+            headers=HEADERS,
+            data={"file": (io.BytesIO(b"test"), "private.txt"), "save": "yes"},
+        )
+        self.assertEqual(len(self.get(self.case).json["gemini_choices"]), 2)
+        response = post.return_value
+        response.status_code = 200
+        result = {
+            "refs": [1],
+            "interpretation": "Review",
+            "limitations": "Partial",
+            "next_step": "Compare",
+        }
+        response.json.return_value = {
+            "candidates": [
+                {
+                    "finishReason": "STOP",
+                    "content": {
+                        "parts": [
+                            {"thought": True, "text": "excluded"},
+                            {"text": json.dumps(result)},
+                        ]
+                    },
+                }
+            ]
+        }
+        res = self.post(self.case + "/assistant", data)
+        self.assertEqual(res.status_code, 200, res.json)
+        self.assertTrue(res.json["review_required"])
+        self.assertEqual(res.json["considered"], [1])
+        self.assertEqual(res.json["provider"], "gemini")
+        args = post.call_args
+        self.assertEqual(
+            args.args,
+            (
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+            ),
+        )
+        self.assertFalse(args.kwargs["allow_redirects"])
+        self.assertEqual(args.kwargs["headers"], {"x-goog-api-key": data["api_key"]})
+        body = args.kwargs["json"]
+        sent = json.loads(body["contents"][0]["parts"][0]["text"].split("\n")[0])
+        self.assertEqual(
+            sent, {"analyst_focus": data["question"], "evidence": data["selection"]}
+        )
+        self.assertEqual(
+            set(sent["evidence"][0]), {"subject", "relation", "id", "observation"}
+        )
+        for phrase in (
+            "unselected",
+            "private.txt",
+            MANUAL["source"],
+            "Question?",
+            data["api_key"],
+        ):
+            self.assertNotIn(phrase, str(body))
+        self.assertNotIn(
+            data["api_key"], res.text + self.get("audit").text + self.get("me").text
+        )
+        self.assertNotIn("excluded", res.text)
+        self.assertFalse(self.get(self.case).json["findings"])
+        result["refs"] = [2]
+        response.json.return_value["candidates"][0]["content"]["parts"] = [
+            {"text": json.dumps(result)}
+        ]
+        self.assertEqual(self.post(self.case + "/assistant", data).status_code, 503)
+
+    @patch.dict(os.environ, GEMINI_API_KEY="test-operator-server-key")
+    @patch("assistant.requests.post")
+    def test_gemini_ignores_other_cases_and_damaged_evidence(self, post):
+        data = self.gemini_request()
+        original = self.case
+        self.create_case()
+        self.assertEqual(self.post(self.case + "/assistant", data).status_code, 400)
+        with self.db:
+            self.db.execute("UPDATE evidence SET content='changed' WHERE id=1")
+        self.assertEqual(self.get(original).json["gemini_choices"], [])
+        self.assertEqual(self.post(original + "/assistant", data).status_code, 400)
+        post.assert_not_called()
+
+    @patch.dict(os.environ, GEMINI_API_KEY="test-operator-server-key")
+    @patch("assistant.requests.Session.post")
+    @patch("assistant.requests.post")
+    def test_gemini_provider_failures_and_no_fallback(self, post, local):
+        data = self.gemini_request()
+        self.assertTrue(self.get("me").json["gemini_configured"])
+        self.assertNotIn("test-operator-server-key", self.get("me").text)
+        for code, issue in [
+            (403, "denied"),
+            (429, "quota"),
+            (302, "unavailable"),
+            (200, "declined"),
+        ]:
+            post.return_value.status_code = code
+            post.return_value.json.return_value = {
+                "promptFeedback": {"blockReason": "SAFETY"},
+                "error": "private detail",
+            }
+            res = self.post(self.case + "/assistant", data)
+            self.assertEqual(res.status_code, 503)
+            self.assertIn(issue, res.json["error"])
+            self.assertNotIn("private detail", res.text)
+        post.side_effect = requests.Timeout("private detail")
+        res = self.post(self.case + "/assistant", data)
+        self.assertEqual(res.status_code, 503)
+        self.assertNotIn("private detail", res.text)
+        self.assertEqual(post.call_count, 5)
+        local.assert_not_called()
+
     @patch("assistant.requests.Session.post")
     def test_agent_uses_only_valid_citations(self, post):
         self.post(self.case, MANUAL)
